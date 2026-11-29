@@ -54,7 +54,7 @@ service Server {
     // CefBrowser
     //
     i32            Browser_Create(1: i32 cid, 2:shared.RObject requestContext),
-    oneway void    Browser_StartNativeCreation(1: i32 bid, 2: string url),
+    oneway void    Browser_StartNativeCreation(1: i32 bid, 2: string url, 3: i32 windowlessFrameRate),
     oneway void    Browser_OpenDevTools(1: i32 bid, 2: i32 x, 3: i32 y),
     oneway void    Browser_Close(1: i32 bid),
     oneway void    Browser_CloseDevTools(1: i32 bid),
@@ -65,6 +65,7 @@ service Server {
     void           Browser_LoadRequest(1: i32 bid, 2: shared.RObject request),
     string         Browser_GetURL(1: i32 bid),
     oneway void    Browser_ExecuteJavaScript(1: i32 bid, 2: string code, 3: string url, 4: i32 line),
+    oneway void    Browser_ExecuteJavaScriptInFocusedFrame(1: i32 bid, 2: string code, 3: string url, 4: i32 line),
     oneway void    Browser_WasResized(1: i32 bid), // The browser will then call CefRenderHandler#GetViewRect to update the size of view area with the new values.
     oneway void    Browser_NotifyScreenInfoChanged(1: i32 bid),  // The browser will then call CefRenderHandler#GetScreenInfo to update the screen information with the new values.
     oneway void    Browser_Invalidate(1: i32 bid),
@@ -97,6 +98,7 @@ service Server {
     oneway void    Browser_StopFinding(1: i32 bid, 2:bool clearSelection),
     oneway void    Browser_ReplaceMisspelling(1: i32 bid, 2:string word),
     oneway void    Browser_SetFrameRate(1: i32 bid, 2:i32 val),
+    i32            Browser_GetFrameRate(1: i32 bid),
     shared.RObject Browser_AddDevToolsMessageObserver(1: i32 bid, 2:shared.RObject observer), // creates and returns CefRegistration object
     oneway void    Browser_ExecuteDevToolsMethod(1:i32 bid, 2:string method, 3:string parametersAsJson, 4:shared.RObject intCallback), // NOTE: can be oneway (because java peer of IntCallback is disposed (on java side) in the end of IntCallback.onComplete)
     oneway void    Browser_RunFileDialog(1:i32 bid, 2:string mode, 3:string title, 4:string defaultFilePath, 5:list<string> acceptFilters, 6:shared.RObject runFileDialogCallback), // NOTE: can be oneway (because java peer of RunFileDialogCallback is disposed (on java side) in the end of RunFileDialogCallback.onFileDialogDismissed)
@@ -185,8 +187,15 @@ service Server {
     // CefRequestContext
     //
     shared.RObject               RequestContext_GetGlobal(),
-    shared.RObject               RequestContext_Create(1:shared.RObject requestContextHandler),
+    shared.RObject               RequestContext_Create(1:shared.RObject requestContextHandler, 2:shared.RequestContextSettings settings),
+    shared.RObject               RequestContext_CreateShared(1:shared.RObject other, 2:shared.RObject requestContextHandler),
     oneway void                  RequestContext_Dispose(1:shared.RObject requestContext),
+    bool                         RequestContext_IsSame(1:shared.RObject requestContext, 2:shared.RObject other),
+    bool                         RequestContext_IsSharingWith(1:shared.RObject requestContext, 2:shared.RObject other),
+    string                       RequestContext_GetCachePath(1:shared.RObject requestContext),
+    shared.RObject               RequestContext_GetCookieManager(1:shared.RObject requestContext),
+    oneway void                  RequestContext_ClearHttpCache(1:shared.RObject requestContext, 2:shared.RObject completionCallback),            // NOTE: can be oneway (because java peer of completionCallback is disposed (on java side) after callback execution)
+    oneway void                  RequestContext_ClearHttpAuthCredentials(1:shared.RObject requestContext, 2:shared.RObject completionCallback),  // NOTE: can be oneway (because java peer of completionCallback is disposed (on java side) after callback execution)
     bool                         RequestContext_HasPreference(1:shared.RObject requestContext, 2:string name),
     shared.CefValue              RequestContext_GetPreference(1:shared.RObject requestContext, 2:string name),
     map<string, shared.CefValue> RequestContext_GetAllPreferences(1:shared.RObject requestContext, 2:bool includeDefaults),
@@ -217,4 +226,17 @@ service Server {
     oneway void MediaAccessCallback_Dispose(1: shared.RObject mediaAccessCallback),
     oneway void MediaAccessCallback_Continue(1: shared.RObject mediaAccessCallback, 2: i32 allowed_permissions),    // NOTE: can be oneway (because mediaAccessCallback is server-side object (and will be disposed after Continue execution))
     oneway void MediaAccessCallback_Cancel(1: shared.RObject mediaAccessCallback),                                  // NOTE: can be oneway (because mediaAccessCallback is server-side object (and will be disposed after Cancel execution))
+
+    //
+    // CefFileDialogCallback
+    //
+    oneway void FileDialogCallback_Dispose(1: shared.RObject fileDialogCallback),
+    oneway void FileDialogCallback_Continue(1: shared.RObject fileDialogCallback, 2: list<string> file_paths),
+    oneway void FileDialogCallback_Cancel(1: shared.RObject fileDialogCallback),
+
+    //
+    // CefJSDialogCallback
+    //
+    oneway void JSDialogCallback_Dispose(1: shared.RObject jsDialogCallback),
+    oneway void JSDialogCallback_Continue(1: shared.RObject jsDialogCallback, 2: bool success, 3: string user_input),
 }

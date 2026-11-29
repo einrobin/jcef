@@ -34,15 +34,10 @@ import java.util.List;
 //
 public class ClientHandlersImpl implements ClientHandlers.Iface {
     private static final boolean TRACE_REMOTE_FIND_BID = Utils.getBoolean("TRACE_REMOTE_FIND_BID");
-    private Runnable myOnContextInitialized;
     private final RpcContext myRpc;
 
     public ClientHandlersImpl(RpcContext rpcContext) {
         myRpc = rpcContext;
-    }
-
-    public void setOnContextInitialized(Runnable onContextInitialized) {
-        myOnContextInitialized = onContextInitialized;
     }
 
     private RemoteBrowser getRemoteBrowser(int bid) {
@@ -79,8 +74,12 @@ public class ClientHandlersImpl implements ClientHandlers.Iface {
         // Called on the server process UI thread immediately after the CEF context
         // has been initialized.
         CefLog.Debug("AppHandler_OnContextInitialized: ");
-        if (myOnContextInitialized != null)
-            myOnContextInitialized.run();
+        myRpc.server.getCefApp().onContextInitialized();
+    }
+
+    @Override
+    public void AppHandler_OnBeforeChildProcessLaunch(String cmdLine) throws TException {
+        myRpc.server.getCefApp().onBeforeChildProcessLaunch(cmdLine);
     }
 
     //
@@ -318,6 +317,16 @@ public class ClientHandlersImpl implements ClientHandlers.Iface {
     }
 
     @Override
+    public void DisplayHandler_OnFullscreenModeChange(int bid, boolean fullscreen) {
+        RemoteBrowser browser = getRemoteBrowser(bid);
+        if (browser == null) return;
+        CefDisplayHandler dh = browser.getOwner().getDisplayHandler();
+        if (dh == null) return;
+
+        dh.onFullscreenModeChange(browser, fullscreen);
+    }
+
+    @Override
     public boolean DisplayHandler_OnTooltip(int bid, String text) {
         RemoteBrowser browser = getRemoteBrowser(bid);
         if (browser == null) return false;
@@ -359,6 +368,70 @@ public class ClientHandlersImpl implements ClientHandlers.Iface {
             logSeverity = CefSettings.LogSeverity.LOGSEVERITY_DISABLE;
 
         return dh.onConsoleMessage(browser, logSeverity, message, source, line);
+    }
+
+    @Override
+    public boolean DisplayHandler_OnCursorChange(int bid, int cursor_type) {
+        RemoteBrowser browser = getRemoteBrowser(bid);
+        if (browser == null) return false;
+        CefDisplayHandler dh = browser.getOwner().getDisplayHandler();
+        if (dh == null) return false;
+
+        final int javaCursorId = getJavaCursorId(cursor_type);
+        final boolean isHandled = dh.onCursorChange(browser, javaCursorId);
+        if (isHandled)
+            return true;
+
+        CefRenderHandler rhandler = browser.getRenderHandler();
+        return rhandler == null ? false : rhandler.onCursorChange(browser, javaCursorId);
+    }
+
+    private static int getJavaCursorId(int cef_cursor_type) {
+        // CEF cursor type values.
+        final int CT_CROSS = 1;
+        final int CT_HAND = 2;
+        final int CT_IBEAM = 3;
+        final int CT_WAIT = 4;
+        final int CT_EASTRESIZE = 6;
+        final int CT_NORTHRESIZE = 7;
+        final int CT_NORTHEASTRESIZE = 8;
+        final int CT_NORTHWESTRESIZE = 9;
+        final int CT_SOUTHRESIZE = 10;
+        final int CT_SOUTHEASTRESIZE = 11;
+        final int CT_SOUTHWESTRESIZE = 12;
+        final int CT_WESTRESIZE = 13;
+        final int CT_MOVE = 29;
+
+        switch (cef_cursor_type) {
+            case CT_CROSS:
+                return Cursor.CROSSHAIR_CURSOR;
+            case CT_HAND:
+                return Cursor.HAND_CURSOR;
+            case CT_IBEAM:
+                return Cursor.TEXT_CURSOR;
+            case CT_WAIT:
+                return Cursor.WAIT_CURSOR;
+            case CT_EASTRESIZE:
+                return Cursor.E_RESIZE_CURSOR;
+            case CT_NORTHRESIZE:
+                return Cursor.N_RESIZE_CURSOR;
+            case CT_NORTHEASTRESIZE:
+                return Cursor.NE_RESIZE_CURSOR;
+            case CT_NORTHWESTRESIZE:
+                return Cursor.NW_RESIZE_CURSOR;
+            case CT_SOUTHRESIZE:
+                return Cursor.S_RESIZE_CURSOR;
+            case CT_SOUTHEASTRESIZE:
+                return Cursor.SE_RESIZE_CURSOR;
+            case CT_SOUTHWESTRESIZE:
+                return Cursor.SW_RESIZE_CURSOR;
+            case CT_WESTRESIZE:
+                return Cursor.W_RESIZE_CURSOR;
+            case CT_MOVE:
+                return Cursor.MOVE_CURSOR;
+            default:
+                return Cursor.DEFAULT_CURSOR;
+        }
     }
 
     //
@@ -1210,6 +1283,91 @@ public class ClientHandlersImpl implements ClientHandlers.Iface {
         if (permissionHandler == null) return false;
         RemoteFrame remoteFrame = frame.isNull ? null : new RemoteFrame(myRpc, frame);
         return permissionHandler.onRequestMediaAccessPermission(browser, remoteFrame, requesting_origin, requested_permissions, new RemoteMediaAccessCallback(myRpc, mediaAccessCallback));
+    }
+
+    @Override
+    public boolean DialogHandler_OnFileDialog(int bid, String mode, String title, String defaultFilePath,
+            List<String> acceptFilters, List<String> acceptExtensions, List<String> acceptDescriptions,
+            RObject fileDialogCallback) throws TException {
+        RemoteBrowser browser = getRemoteBrowser(bid);
+        if (browser == null) return false;
+        CefDialogHandler handler = browser.getOwner().getDialogHandler();
+        if (handler == null) return false;
+
+        try {
+            return handler.onFileDialog(browser, CefDialogHandler.FileDialogMode.valueOf(mode), title,
+                    defaultFilePath, new Vector<>(acceptFilters), new Vector<>(acceptExtensions),
+                    new Vector<>(acceptDescriptions), new RemoteFileDialogCallback(myRpc, fileDialogCallback));
+        } catch (Throwable e) {
+            CefLog.Error("Exception in user's handler: CefDialogHandler.OnFileDialog: msg=%s (%s)", e.getMessage(), e);
+            return false;
+        }
+    }
+
+    @Override
+    public JSDialogResult JSDialogHandler_OnJSDialog(int bid, String origin_url, String dialog_type,
+            String message_text, String default_prompt_text, RObject jsDialogCallback) throws TException {
+        JSDialogResult result = new JSDialogResult(false, false);
+        RemoteBrowser browser = getRemoteBrowser(bid);
+        if (browser == null) return result;
+        CefJSDialogHandler handler = browser.getOwner().getJSDialogHandler();
+        if (handler == null) return result;
+
+        BoolRef suppressMessage = new BoolRef(false);
+        boolean handled = false;
+        try {
+            handled = handler.onJSDialog(browser, origin_url, CefJSDialogHandler.JSDialogType.valueOf(dialog_type),
+                    message_text, default_prompt_text, new RemoteJSDialogCallback(myRpc, jsDialogCallback),
+                    suppressMessage);
+        } catch (Throwable e) {
+            CefLog.Error("Exception in user's handler: CefJSDialogHandler.OnJSDialog: msg=%s (%s)", e.getMessage(), e);
+        }
+        return result.setHandled(handled).setSuppress_message(suppressMessage.get());
+    }
+
+    @Override
+    public boolean JSDialogHandler_OnBeforeUnloadDialog(int bid, String message_text, boolean is_reload,
+            RObject jsDialogCallback) throws TException {
+        RemoteBrowser browser = getRemoteBrowser(bid);
+        if (browser == null) return false;
+        CefJSDialogHandler handler = browser.getOwner().getJSDialogHandler();
+        if (handler == null) return false;
+
+        try {
+            return handler.onBeforeUnloadDialog(browser, message_text, is_reload,
+                    new RemoteJSDialogCallback(myRpc, jsDialogCallback));
+        } catch (Throwable e) {
+            CefLog.Error("Exception in user's handler: CefJSDialogHandler.OnBeforeUnloadDialog: msg=%s (%s)", e.getMessage(), e);
+            return false;
+        }
+    }
+
+    @Override
+    public void JSDialogHandler_OnResetDialogState(int bid) throws TException {
+        RemoteBrowser browser = getRemoteBrowser(bid);
+        if (browser == null) return;
+        CefJSDialogHandler handler = browser.getOwner().getJSDialogHandler();
+        if (handler == null) return;
+
+        try {
+            handler.onResetDialogState(browser);
+        } catch (Throwable e) {
+            CefLog.Error("Exception in user's handler: CefJSDialogHandler.OnResetDialogState: msg=%s (%s)", e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public void JSDialogHandler_OnDialogClosed(int bid) throws TException {
+        RemoteBrowser browser = getRemoteBrowser(bid);
+        if (browser == null) return;
+        CefJSDialogHandler handler = browser.getOwner().getJSDialogHandler();
+        if (handler == null) return;
+
+        try {
+            handler.onDialogClosed(browser);
+        } catch (Throwable e) {
+            CefLog.Error("Exception in user's handler: CefJSDialogHandler.OnDialogClosed: msg=%s (%s)", e.getMessage(), e);
+        }
     }
 
     @Override

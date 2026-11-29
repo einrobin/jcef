@@ -25,6 +25,11 @@ public class ClientHandlersDummy implements ClientHandlers.Iface{
     }
 
     @Override
+    public void AppHandler_OnBeforeChildProcessLaunch(String cmdLine) throws TException {
+        
+    }
+
+    @Override
     public Rect RenderHandler_GetViewRect(int bid) throws TException {
         return null;
     }
@@ -116,6 +121,11 @@ public class ClientHandlersDummy implements ClientHandlers.Iface{
     }
 
     @Override
+    public void DisplayHandler_OnFullscreenModeChange(int bid, boolean fullscreen) throws TException {
+
+    }
+
+    @Override
     public boolean DisplayHandler_OnTooltip(int bid, String text) throws TException {
         return false;
     }
@@ -127,6 +137,11 @@ public class ClientHandlersDummy implements ClientHandlers.Iface{
 
     @Override
     public boolean DisplayHandler_OnConsoleMessage(int bid, String level, String message, String source, int line) throws TException {
+        return false;
+    }
+
+    @Override
+    public boolean DisplayHandler_OnCursorChange(int bid, int cursor_type) {
         return false;
     }
 
@@ -363,6 +378,29 @@ public class ClientHandlersDummy implements ClientHandlers.Iface{
     @Override
     public boolean PermissionHandler_OnRequestMediaAccessPermission(int bid, RObject frame, String requesting_origin, int requested_permissions, RObject mediaAccessCallback) throws TException {
         return false;
+    }
+
+    @Override
+    public boolean DialogHandler_OnFileDialog(int bid, String mode, String title, String defaultFilePath, List<String> acceptFilters, List<String> acceptExtensions, List<String> acceptDescriptions, RObject fileDialogCallback) throws TException {
+        return false;
+    }
+
+    @Override
+    public JSDialogResult JSDialogHandler_OnJSDialog(int bid, String origin_url, String dialog_type, String message_text, String default_prompt_text, RObject jsDialogCallback) throws TException {
+        return new JSDialogResult(false, false);
+    }
+
+    @Override
+    public boolean JSDialogHandler_OnBeforeUnloadDialog(int bid, String message_text, boolean is_reload, RObject jsDialogCallback) throws TException {
+        return false;
+    }
+
+    @Override
+    public void JSDialogHandler_OnResetDialogState(int bid) throws TException {
+    }
+
+    @Override
+    public void JSDialogHandler_OnDialogClosed(int bid) throws TException {
     }
 
     @Override

@@ -6,6 +6,8 @@
 #include "browser/RemoteDevToolsMessageObserver.h"
 #include "browser/RemoteFrame.h"
 #include "callback/RemoteMediaAccessCallback.h"
+#include "callback/RemoteFileDialogCallback.h"
+#include "callback/RemoteJSDialogCallback.h"
 #include "handlers/RemoteClientHandler.h"
 #include "handlers/app/RemoteAppHandler.h"
 #include "network/RemoteCookieManager.h"
@@ -36,8 +38,10 @@
 #include "ServerApplication.h"
 #include "ServerHandlerContext.h"
 
-#include "../native/critical_wait.h"
 #include "CefUtils.h"
+
+#include <chrono>
+#include <future>
 #include "browser/RemoteBrowser.h"
 #include "browser/RemoteClient.h"
 #include "network/RemoteRequestContext.h"
@@ -209,13 +213,13 @@ int32_t ServerHandler::Browser_Create(int cid, const thrift_codegen::RObject& re
   return result->getBid();
 }
 
-void ServerHandler::Browser_StartNativeCreation(int bid, const std::string& url) {
+void ServerHandler::Browser_StartNativeCreation(int bid, const std::string& url, int windowlessFrameRate) {
   MEASURE;
   std::shared_ptr<RemoteBrowser> rb = RemoteBrowser::find(bid);
   if (!rb)
     return;
-  rb->startNativeBrowserCreation(url);
-  Log::trace("ServerHandler: started creation of native CefBrowser for remote browser bid=%d, url=%s", bid, url.c_str());
+  rb->startNativeBrowserCreation(url, windowlessFrameRate);
+  Log::trace("ServerHandler: started creation of native CefBrowser for remote browser bid=%d, url=%s, fps=%d", bid, url.c_str(), windowlessFrameRate);
 }
 
 void ServerHandler::Browser_OpenDevTools(int bid, int x, int y) {
@@ -358,6 +362,18 @@ void ServerHandler::Browser_ExecuteJavaScript(const int32_t bid,const std::strin
   if (doTraceBrowserJS && Log::isTraceEnabled())
     Log::trace("ServerHandler: Browser_ExecuteJavaScript, bid=%d, code='%s', url='%s', line=%d", bid, code.c_str(), url.c_str(), line);
   browser->GetMainFrame()->ExecuteJavaScript(code, url, line);
+}
+
+void ServerHandler::Browser_ExecuteJavaScriptInFocusedFrame(const int32_t bid,const std::string& code,const std::string& url,const int32_t line) {
+  MEASURE;
+  GET_BROWSER_OR_RETURN()
+  auto focusedFrame = browser->GetFocusedFrame();
+  if (!focusedFrame)
+    return;
+
+  if (doTraceBrowserJS && Log::isTraceEnabled())
+    Log::trace("ServerHandler: Browser_ExecuteJavaScriptInFocusedFrame, bid=%d, code='%s', url='%s', line=%d", bid, code.c_str(), url.c_str(), line);
+  focusedFrame->ExecuteJavaScript(code, url, line);
 }
 
 void ServerHandler::Frame_ExecuteJavaScript(const int32_t frameId, const std::string& code, const std::string& url, const int32_t line) {
@@ -711,25 +727,28 @@ void ServerHandler::Browser_SetFocus(const int32_t bid, bool enable) {
 }
 
 namespace {
-  void _runTaskAndWakeup(std::shared_ptr<CriticalWait> waitCond,
+  void _runTaskAndSignal(std::shared_ptr<std::promise<void>> done,
                          base::OnceClosure task) {
-    WaitGuard guard(*waitCond);
     std::move(task).Run();
-    waitCond->WakeUp();
+    done->set_value();
   }
 
-  void CefPostTaskAndWait(CefThreadId threadId,
+  // Returns true when the task finished in waitMillis.
+  bool CefPostTaskAndWait(CefThreadId threadId,
                           base::OnceClosure task,
                           long waitMillis) {
-    std::shared_ptr<CriticalLock> lock = std::make_shared<CriticalLock>();
-    std::shared_ptr<CriticalWait> waitCond = std::make_shared<CriticalWait>(lock.get());
-    LockGuard guard(*lock);
-    CefPostTask(threadId, base::BindOnce(_runTaskAndWakeup, waitCond, std::move(task)));
-    waitCond->Wait(static_cast<unsigned>(waitMillis));
+    std::shared_ptr<std::promise<void>> done = std::make_shared<std::promise<void>>();
+    std::future<void> doneFuture = done->get_future();
+    CefPostTask(threadId, base::BindOnce(_runTaskAndSignal, done, std::move(task)));
+    return doneFuture.wait_for(std::chrono::milliseconds(waitMillis)) == std::future_status::ready;
   }
 
   void getZoomLevel(CefRefPtr<CefBrowserHost> host, std::shared_ptr<double> result) {
     *result = host->GetZoomLevel();
+  }
+
+  void getFrameRate(CefRefPtr<CefBrowserHost> host, std::shared_ptr<int32_t> result) {
+    *result = host->GetWindowlessFrameRate();
   }
 
   void setPreference(
@@ -800,6 +819,20 @@ void ServerHandler::Browser_SetFrameRate(const int32_t bid, int32_t val) {
     Log::trace("ServerHandler: Browser_SetFrameRate, bid=%d", bid);
   GET_BROWSER_OR_RETURN()
   browser->GetHost()->SetWindowlessFrameRate(val);
+}
+
+int32_t ServerHandler::Browser_GetFrameRate(const int32_t bid) {
+  MEASURE;
+  if (doTraceBrowser && Log::isTraceEnabled())
+    Log::trace("ServerHandler: Browser_GetFrameRate, bid=%d", bid);
+  GET_BROWSER_OR_RETURN_VAL(0)
+
+  CefRefPtr<CefBrowserHost> host = browser->GetHost();
+  // NOTE: CefBrowserHost::GetWindowlessFrameRate must be called on the UI thread.
+  std::shared_ptr<int32_t> result = std::make_shared<int32_t>(0);
+  if (!CefPostTaskAndWait(TID_UI, base::BindOnce(getFrameRate, host, result), 1000))
+    Log::warn("ServerHandler: Browser_GetFrameRate timed out, bid=%d", bid);
+  return *result;
 }
 
 void ServerHandler::Browser_AddDevToolsMessageObserver(thrift_codegen::RObject& _return, const int32_t bid, const thrift_codegen::RObject& observer) {
@@ -1596,12 +1629,38 @@ void ServerHandler::RequestContext_GetGlobal(thrift_codegen::RObject& _return) {
   getRequestContextImpl(_return, CefRequestContext::GetGlobalContext());
 }
 
-void ServerHandler::RequestContext_Create(thrift_codegen::RObject& _return, const thrift_codegen::RObject& requestContextHandler) {
+void ServerHandler::RequestContext_Create(thrift_codegen::RObject& _return, const thrift_codegen::RObject& requestContextHandler, const thrift_codegen::RequestContextSettings& rcs) {
   MEASURE;
   if (doTraceRequest && Log::isTraceEnabled())
-    Log::trace("ServerHandler: RequestContext_Create");
-  CefRequestContextSettings settings; // TODO: Expose CefRequestContextSettings.
-  CefRefPtr<CefRequestContext> cefReqCtx = CefRequestContext::CreateContext(settings,requestContextHandler.isNull ? nullptr : new RemoteRequestContextHandler(myCtx, requestContextHandler));
+    Log::trace("ServerHandler: RequestContext_Create, cachePath='%s'", rcs.cachePath.c_str());
+  // Unset thrift fields have default values (""/false) which are also the CEF defaults.
+  CefRequestContextSettings settings;
+  CefString(&settings.cache_path) = rcs.cachePath;
+  settings.persist_session_cookies = rcs.persistSessionCookies;
+  CefString(&settings.accept_language_list) = rcs.acceptLanguageList;
+  CefString(&settings.cookieable_schemes_list) = rcs.cookieableSchemesList;
+  settings.cookieable_schemes_exclude_defaults = rcs.cookieableSchemesExcludeDefaults;
+  CefRefPtr<CefRequestContextHandler> handler;
+  if (!requestContextHandler.isNull)
+    handler = new RemoteRequestContextHandler(myCtx, requestContextHandler);
+  CefRefPtr<CefRequestContext> cefReqCtx = CefRequestContext::CreateContext(settings, handler);
+  getRequestContextImpl(_return, cefReqCtx);
+}
+
+void ServerHandler::RequestContext_CreateShared(thrift_codegen::RObject& _return, const thrift_codegen::RObject& other, const thrift_codegen::RObject& requestContextHandler) {
+  MEASURE;
+  if (doTraceRequest && Log::isTraceEnabled())
+    Log::trace("ServerHandler: RequestContext_CreateShared, other=%d", other.uid);
+  _return.isNull = true;
+  auto rcOther = RemoteRequestContext::get(other);
+  if (!rcOther) {
+    Log::error("ServerHandler: RequestContext_CreateShared: can't find request context %d", other.uid);
+    return;
+  }
+  CefRefPtr<CefRequestContextHandler> handler;
+  if (!requestContextHandler.isNull)
+    handler = new RemoteRequestContextHandler(myCtx, requestContextHandler);
+  CefRefPtr<CefRequestContext> cefReqCtx = CefRequestContext::CreateContext(rcOther->getDelegate(), handler);
   getRequestContextImpl(_return, cefReqCtx);
 }
 
@@ -1610,6 +1669,79 @@ void ServerHandler::RequestContext_Dispose(const thrift_codegen::RObject& reques
   if (doTraceRequest && Log::isTraceEnabled())
     Log::trace("ServerHandler: RequestContext_Dispose");
   RemoteRequestContext::dispose(requestContext.uid);
+}
+
+bool ServerHandler::RequestContext_IsSame(const thrift_codegen::RObject& requestContext, const thrift_codegen::RObject& other) {
+  MEASURE;
+  auto rc = RemoteRequestContext::get(requestContext);
+  auto rcOther = RemoteRequestContext::get(other);
+  if (!rc || !rcOther)
+    return false;
+  return rc->getDelegate()->IsSame(rcOther->getDelegate());
+}
+
+bool ServerHandler::RequestContext_IsSharingWith(const thrift_codegen::RObject& requestContext, const thrift_codegen::RObject& other) {
+  MEASURE;
+  auto rc = RemoteRequestContext::get(requestContext);
+  auto rcOther = RemoteRequestContext::get(other);
+  if (!rc || !rcOther)
+    return false;
+  return rc->getDelegate()->IsSharingWith(rcOther->getDelegate());
+}
+
+void ServerHandler::RequestContext_GetCachePath(std::string& _return, const thrift_codegen::RObject& requestContext) {
+  MEASURE;
+  _return = "";
+  auto rc = RemoteRequestContext::get(requestContext);
+  if (rc)
+    _return = rc->getDelegate()->GetCachePath().ToString();
+}
+
+void ServerHandler::RequestContext_GetCookieManager(thrift_codegen::RObject& _return, const thrift_codegen::RObject& requestContext) {
+  MEASURE;
+  if (doTraceCookie && Log::isTraceEnabled())
+    Log::trace("ServerHandler: RequestContext_GetCookieManager, requestContext=%d", requestContext.uid);
+  _return.isNull = true;
+  auto rc = RemoteRequestContext::get(requestContext);
+  if (!rc) {
+    Log::error("ServerHandler: RequestContext_GetCookieManager: can't find request context %d", requestContext.uid);
+    return;
+  }
+  // TODO(JCEF): Expose the callback object.
+  CefRefPtr<CefCookieManager> manager = rc->getDelegate()->GetCookieManager(nullptr);
+  if (!manager)
+    return;
+
+  std::shared_ptr<RemoteCookieManager> rm = RemoteCookieManager::create(myCtx->javaServiceIO(), manager);
+  _return = rm->toRObject();
+  if (doTraceCookie && Log::isTraceEnabled())
+    Log::trace("ServerHandler: RequestContext_GetCookieManager, requestContext=%d, created id=%d", requestContext.uid, rm->getId());
+}
+
+void ServerHandler::RequestContext_ClearHttpCache(const thrift_codegen::RObject& requestContext, const thrift_codegen::RObject& completionCallback) {
+  MEASURE;
+  if (doTraceRequest && Log::isTraceEnabled())
+    Log::trace("ServerHandler: RequestContext_ClearHttpCache, requestContext=%d.", requestContext.uid);
+  auto rc = RemoteRequestContext::get(requestContext);
+  if (rc) {
+    CefRefPtr<RemoteCompletionCallback> cb;
+    if (!completionCallback.isNull)
+      cb = new RemoteCompletionCallback(myCtx, completionCallback);
+    rc->getDelegate()->ClearHttpCache(cb);
+  }
+}
+
+void ServerHandler::RequestContext_ClearHttpAuthCredentials(const thrift_codegen::RObject& requestContext, const thrift_codegen::RObject& completionCallback) {
+  MEASURE;
+  if (doTraceRequest && Log::isTraceEnabled())
+    Log::trace("ServerHandler: RequestContext_ClearHttpAuthCredentials, requestContext=%d.", requestContext.uid);
+  auto rc = RemoteRequestContext::get(requestContext);
+  if (rc) {
+    CefRefPtr<RemoteCompletionCallback> cb;
+    if (!completionCallback.isNull)
+      cb = new RemoteCompletionCallback(myCtx, completionCallback);
+    rc->getDelegate()->ClearHttpAuthCredentials(cb);
+  }
 }
 
 bool ServerHandler::RequestContext_HasPreference(const thrift_codegen::RObject& requestContext, const std::string& name) {
@@ -1782,7 +1914,6 @@ void ServerHandler::RequestContext_CloseAllConnections(
 
 void ServerHandler::CookieManager_Create(thrift_codegen::RObject& _return) {
   MEASURE;
-
   // TODO(JCEF): Expose the callback object.
   CefRefPtr<CefCookieManager> manager = CefCookieManager::GetGlobalManager(nullptr);
   if (!manager)
@@ -1882,7 +2013,6 @@ bool ServerHandler::CookieManager_FlushStore(
     Log::trace("ServerHandler: CookieManager_FlushStore, id=%d", cookieManager.uid);
 
   GET_COOKIE_MANAGER_OR_RETURN_VAL(false);
-
   CefRefPtr<RemoteCompletionCallback> cb;
   if (!rcompletionCallback.isNull)
     cb = new RemoteCompletionCallback(myCtx, rcompletionCallback);
@@ -1925,6 +2055,64 @@ void ServerHandler::MediaAccessCallback_Cancel(const thrift_codegen::RObject& me
   if (rc == nullptr) return;
   rc->getDelegate()->Cancel();
   RemoteMediaAccessCallback::dispose(mediaAccessCallback.uid);
+}
+
+void ServerHandler::FileDialogCallback_Dispose(const thrift_codegen::RObject& fileDialogCallback) {
+  MEASURE;
+  if (doTraceCallbacks && Log::isTraceEnabled())
+    Log::trace("ServerHandler: FileDialogCallback_Dispose, id=%d", fileDialogCallback.uid);
+
+  RemoteFileDialogCallback::dispose(fileDialogCallback.uid);
+}
+
+void ServerHandler::FileDialogCallback_Continue(
+    const thrift_codegen::RObject& fileDialogCallback,
+    const std::vector<std::string>& file_paths) {
+  MEASURE;
+  if (doTraceCallbacks && Log::isTraceEnabled())
+    Log::trace("ServerHandler: FileDialogCallback_Continue, id=%d", fileDialogCallback.uid);
+
+  auto rc = RemoteFileDialogCallback::get(fileDialogCallback);
+  if (rc == nullptr) return;
+  std::vector<CefString> cef_file_paths;
+  cef_file_paths.reserve(file_paths.size());
+  for (const auto& file_path : file_paths)
+    cef_file_paths.emplace_back(file_path);
+  rc->getDelegate()->Continue(cef_file_paths);
+  RemoteFileDialogCallback::dispose(fileDialogCallback.uid);
+}
+
+void ServerHandler::FileDialogCallback_Cancel(const thrift_codegen::RObject& fileDialogCallback) {
+  MEASURE;
+  if (doTraceCallbacks && Log::isTraceEnabled())
+    Log::trace("ServerHandler: FileDialogCallback_Cancel, id=%d", fileDialogCallback.uid);
+
+  auto rc = RemoteFileDialogCallback::get(fileDialogCallback);
+  if (rc == nullptr) return;
+  rc->getDelegate()->Cancel();
+  RemoteFileDialogCallback::dispose(fileDialogCallback.uid);
+}
+
+void ServerHandler::JSDialogCallback_Dispose(const thrift_codegen::RObject& jsDialogCallback) {
+  MEASURE;
+  if (doTraceCallbacks && Log::isTraceEnabled())
+    Log::trace("ServerHandler: JSDialogCallback_Dispose, id=%d", jsDialogCallback.uid);
+
+  RemoteJSDialogCallback::dispose(jsDialogCallback.uid);
+}
+
+void ServerHandler::JSDialogCallback_Continue(
+    const thrift_codegen::RObject& jsDialogCallback,
+    const bool success,
+    const std::string& user_input) {
+  MEASURE;
+  if (doTraceCallbacks && Log::isTraceEnabled())
+    Log::trace("ServerHandler: JSDialogCallback_Continue, id=%d", jsDialogCallback.uid);
+
+  auto rc = RemoteJSDialogCallback::get(jsDialogCallback);
+  if (rc == nullptr) return;
+  rc->getDelegate()->Continue(success, user_input);
+  RemoteJSDialogCallback::dispose(jsDialogCallback.uid);
 }
 
 std::string ServerHandler::getDebugInfo(int tabs) const {

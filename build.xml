@@ -24,7 +24,7 @@
     </and>
   </condition>
 
-  <property name="jcef.version" value="144.0.15-g72717cf-chromium-144.0.7559.172-api-1.21-${jcefBranch}-${buildNumber}"/>
+  <property name="jcef.version" value="150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-${jcefBranch}-${buildNumber}"/>
 
   <property name="out.path"   value="${env.OUT_PATH}"/>
   <property name="out.name"   value="${env.OUT_NAME}"/>
@@ -39,13 +39,17 @@
   <condition property="jvm.opts"
              value="--module-path=${toString:module.path} --add-modules jogl.all,gluegen.rt --add-exports jogl.all/com.jogamp.nativewindow=jcef --add-exports jogl.all/com.jogamp.opengl.awt=jcef --add-exports jogl.all/com.jogamp.opengl.util=jcef --add-exports jogl.all/com.jogamp.opengl=jcef --add-exports java.desktop/sun.awt=jcef --add-exports java.desktop/java.awt.peer=jcef --add-exports java.desktop/sun.lwawt.macosx=jcef --add-exports java.desktop/sun.lwawt=jcef"
              else="">
-    <matches pattern="17*.*" string="${java.version}"/>
+    <not>
+      <matches pattern="1\.8\..*" string="${java.version}"/>
+    </not>
   </condition>
 
   <condition property="include.module-info.class"
              value="module-info.class"
              else="">
-    <matches pattern="17*.*" string="${java.version}"/>
+    <not>
+      <matches pattern="1\.8\..*" string="${java.version}"/>
+    </not>
   </condition>
 
   <condition property="exclude.module-info.java"

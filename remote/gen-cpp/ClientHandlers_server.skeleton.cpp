@@ -35,6 +35,11 @@ class ClientHandlersHandler : virtual public ClientHandlersIf {
     printf("AppHandler_OnContextInitialized\n");
   }
 
+  void AppHandler_OnBeforeChildProcessLaunch(const std::string& cmdLine) {
+    // Your implementation goes here
+    printf("AppHandler_OnBeforeChildProcessLaunch\n");
+  }
+
   void RenderHandler_GetViewRect(Rect& _return, const int32_t bid) {
     // Your implementation goes here
     printf("RenderHandler_GetViewRect\n");
@@ -125,6 +130,11 @@ class ClientHandlersHandler : virtual public ClientHandlersIf {
     printf("DisplayHandler_OnTitleChange\n");
   }
 
+  void DisplayHandler_OnFullscreenModeChange(const int32_t bid, const bool fullscreen) {
+    // Your implementation goes here
+    printf("DisplayHandler_OnFullscreenModeChange\n");
+  }
+
   bool DisplayHandler_OnTooltip(const int32_t bid, const std::string& text) {
     // Your implementation goes here
     printf("DisplayHandler_OnTooltip\n");
@@ -138,6 +148,11 @@ class ClientHandlersHandler : virtual public ClientHandlersIf {
   bool DisplayHandler_OnConsoleMessage(const int32_t bid, const std::string& level, const std::string& message, const std::string& source, const int32_t line) {
     // Your implementation goes here
     printf("DisplayHandler_OnConsoleMessage\n");
+  }
+
+  bool DisplayHandler_OnCursorChange(const int32_t bid, const int32_t cursor_type) {
+    // Your implementation goes here
+    printf("DisplayHandler_OnCursorChange\n");
   }
 
   bool KeyboardHandler_OnPreKeyEvent(const int32_t bid, const  ::thrift_codegen::KeyEvent& event) {
@@ -383,6 +398,31 @@ class ClientHandlersHandler : virtual public ClientHandlersIf {
   void RunFileDialogCallback_OnFileDialogDismissed(const int32_t runFileDialogCallback, const std::vector<std::string> & filePaths) {
     // Your implementation goes here
     printf("RunFileDialogCallback_OnFileDialogDismissed\n");
+  }
+
+  bool DialogHandler_OnFileDialog(const int32_t bid, const std::string& mode, const std::string& title, const std::string& defaultFilePath, const std::vector<std::string> & acceptFilters, const std::vector<std::string> & acceptExtensions, const std::vector<std::string> & acceptDescriptions, const  ::thrift_codegen::RObject& fileDialogCallback) {
+    // Your implementation goes here
+    printf("DialogHandler_OnFileDialog\n");
+  }
+
+  void JSDialogHandler_OnJSDialog(JSDialogResult& _return, const int32_t bid, const std::string& origin_url, const std::string& dialog_type, const std::string& message_text, const std::string& default_prompt_text, const  ::thrift_codegen::RObject& jsDialogCallback) {
+    // Your implementation goes here
+    printf("JSDialogHandler_OnJSDialog\n");
+  }
+
+  bool JSDialogHandler_OnBeforeUnloadDialog(const int32_t bid, const std::string& message_text, const bool is_reload, const  ::thrift_codegen::RObject& jsDialogCallback) {
+    // Your implementation goes here
+    printf("JSDialogHandler_OnBeforeUnloadDialog\n");
+  }
+
+  void JSDialogHandler_OnResetDialogState(const int32_t bid) {
+    // Your implementation goes here
+    printf("JSDialogHandler_OnResetDialogState\n");
+  }
+
+  void JSDialogHandler_OnDialogClosed(const int32_t bid) {
+    // Your implementation goes here
+    printf("JSDialogHandler_OnDialogClosed\n");
   }
 
 };

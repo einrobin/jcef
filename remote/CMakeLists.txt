@@ -191,7 +191,13 @@ set(SERVER_SOURCES
         CefSettingsParser.h
         handlers/RemotePermissionHandler.cpp
         handlers/RemotePermissionHandler.h
+        handlers/RemoteDialogHandler.cpp
+        handlers/RemoteDialogHandler.h
+        handlers/RemoteJSDialogHandler.cpp
+        handlers/RemoteJSDialogHandler.h
         callback/RemoteMediaAccessCallback.h
+        callback/RemoteFileDialogCallback.h
+        callback/RemoteJSDialogCallback.h
         callback/RemoteRunFileDialogCallback.cpp
         callback/RemoteRunFileDialogCallback.h
         callback/RemotePdfPrintCallback.cpp
@@ -247,7 +253,7 @@ if (OS_MAC)
 endif ()
 
 if (OS_WINDOWS)
-    target_compile_options(${EXECUTABLE_NAME} PRIVATE /MP;/Gy;/GR;/W4;/WX;/wd4100;/wd4127;/wd4244;/wd4324;/wd4481;/wd4512;/wd4701;/wd4702;/wd4996;/wd4706;/wd4005;/wd4245;/Zi ${CEF_CXX_COMPILER_FLAGS})
+    target_compile_options(${EXECUTABLE_NAME} PRIVATE /MP;/Gy;/GR;/W4;/WX;/wd4100;/wd4127;/wd4244;/wd4324;/wd4481;/wd4512;/wd4701;/wd4702;/wd4996;/wd4706;/wd4005;/wd4245;/wd4267;/Zi ${CEF_CXX_COMPILER_FLAGS})
     target_compile_options(${EXECUTABLE_NAME} PRIVATE $<$<CONFIG:Debug>:/MTd;/RTC1;/Od ${CEF_CXX_COMPILER_FLAGS_DEBUG}>)
     target_compile_options(${EXECUTABLE_NAME} PRIVATE $<$<CONFIG:Release>:/MT;/O2;/Ob2;/GF ${CEF_CXX_COMPILER_FLAGS_RELEASE}>)
 
@@ -434,8 +440,9 @@ target_include_directories(shared_mem_helper PUBLIC ${JNI_INCLUDE_DIRS})
 target_link_libraries(shared_mem_helper ${shared_mem_helper_LIBS})
 
 if (OS_MAC)
+    # fix boost build with Xcode 26+
     target_compile_options(shared_mem_helper PRIVATE -Wno-missing-template-arg-list-after-template-kw)
-endif()
+endif ()
 
 if (OS_LINUX)
     target_link_libraries(shared_mem_helper rt)

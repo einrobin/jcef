@@ -41,7 +41,7 @@ class ServerHandler : public thrift_codegen::ServerIf {
   // CefBrowser
   //
   int32_t Browser_Create(int cid, const thrift_codegen::RObject& requestContext) override;
-  void Browser_StartNativeCreation(int bid, const std::string& url) override;
+  void Browser_StartNativeCreation(int bid, const std::string& url, int windowlessFrameRate) override;
   void Browser_OpenDevTools(int bid, int x, int y) override;
   void Browser_Close(const int32_t bid) override;
   void Browser_CloseDevTools(const int32_t bid) override;
@@ -52,6 +52,7 @@ class ServerHandler : public thrift_codegen::ServerIf {
   void Browser_LoadRequest(const int32_t bid, const thrift_codegen::RObject & request) override;
   void Browser_GetURL(std::string& _return, const int32_t bid) override;
   void Browser_ExecuteJavaScript(const int32_t bid,const std::string& code,const std::string& url,const int32_t line) override;
+  void Browser_ExecuteJavaScriptInFocusedFrame(const int32_t bid,const std::string& code,const std::string& url,const int32_t line) override;
   void Browser_WasResized(const int32_t bid) override;
   void Browser_NotifyScreenInfoChanged(const int32_t bid) override;
   void Browser_Invalidate(const int32_t bid) override;
@@ -85,6 +86,7 @@ class ServerHandler : public thrift_codegen::ServerIf {
   void Browser_StopFinding(const int32_t bid, const bool clearSelection) override;
   void Browser_ReplaceMisspelling(const int32_t bid, const std::string& word) override;
   void Browser_SetFrameRate(const int32_t bid, int32_t val) override;
+  int32_t Browser_GetFrameRate(const int32_t bid) override;
   void Browser_AddDevToolsMessageObserver(
       thrift_codegen::RObject& _return,
       const int32_t bid,
@@ -192,8 +194,15 @@ class ServerHandler : public thrift_codegen::ServerIf {
   // CefRequestContext
   //
   void RequestContext_GetGlobal(thrift_codegen::RObject& _return) override;
-  void RequestContext_Create(thrift_codegen::RObject& _return, const thrift_codegen::RObject& requestContextHandler) override;
+  void RequestContext_Create(thrift_codegen::RObject& _return, const thrift_codegen::RObject& requestContextHandler, const thrift_codegen::RequestContextSettings& settings) override;
+  void RequestContext_CreateShared(thrift_codegen::RObject& _return, const thrift_codegen::RObject& other, const thrift_codegen::RObject& requestContextHandler) override;
   void RequestContext_Dispose(const thrift_codegen::RObject& requestContext) override;
+  bool RequestContext_IsSame(const thrift_codegen::RObject& requestContext, const thrift_codegen::RObject& other) override;
+  bool RequestContext_IsSharingWith(const thrift_codegen::RObject& requestContext, const thrift_codegen::RObject& other) override;
+  void RequestContext_GetCachePath(std::string& _return, const thrift_codegen::RObject& requestContext) override;
+  void RequestContext_GetCookieManager(thrift_codegen::RObject& _return, const thrift_codegen::RObject& requestContext) override;
+  void RequestContext_ClearHttpCache(const thrift_codegen::RObject& requestContext, const thrift_codegen::RObject& completionCallback) override;
+  void RequestContext_ClearHttpAuthCredentials(const thrift_codegen::RObject& requestContext, const thrift_codegen::RObject& completionCallback) override;
 
   bool RequestContext_HasPreference(const thrift_codegen::RObject& requestContext, const std::string& name) override;
   void RequestContext_GetPreference(thrift_codegen::CefValue& _return, const thrift_codegen::RObject& requestContext, const std::string& name) override;
@@ -234,6 +243,12 @@ class ServerHandler : public thrift_codegen::ServerIf {
   void MediaAccessCallback_Dispose(const thrift_codegen::RObject& mediaAccessCallback) override;
   void MediaAccessCallback_Continue(const thrift_codegen::RObject& mediaAccessCallback, const int32_t allowed_permissions) override;
   void MediaAccessCallback_Cancel( const thrift_codegen::RObject& mediaAccessCallback) override;
+
+  void FileDialogCallback_Dispose(const thrift_codegen::RObject& fileDialogCallback) override;
+  void FileDialogCallback_Continue(const thrift_codegen::RObject& fileDialogCallback, const std::vector<std::string>& file_paths) override;
+  void FileDialogCallback_Cancel(const thrift_codegen::RObject& fileDialogCallback) override;
+  void JSDialogCallback_Dispose(const thrift_codegen::RObject& jsDialogCallback) override;
+  void JSDialogCallback_Continue(const thrift_codegen::RObject& jsDialogCallback, const bool success, const std::string& user_input) override;
 
   std::shared_ptr<ServerHandlerContext> getCtx() const { return myCtx; }
   int getCid() const { return myCid; }

@@ -9,12 +9,14 @@ import com.jetbrains.cef.remote.callback.RemoteStringVisitor;
 import com.jetbrains.cef.remote.network.RemoteRequest;
 import com.jetbrains.cef.remote.network.RemoteRequestContext;
 import com.jetbrains.cef.remote.network.RemoteRequestImpl;
+import com.jetbrains.cef.remote.thrift.TException;
 import com.jetbrains.cef.remote.thrift_codegen.CompositionUnderline;
 import com.jetbrains.cef.remote.thrift_codegen.RObject;
 import com.jetbrains.cef.remote.thrift_codegen.Range;
 import com.jetbrains.cef.remote.thrift_codegen.Style;
 import org.cef.CefBrowserSettings;
 import org.cef.CefClient;
+import org.cef.OS;
 import org.cef.browser.*;
 import org.cef.callback.CefPdfPrintCallback;
 import org.cef.callback.CefRunFileDialogCallback;
@@ -60,8 +62,6 @@ public class RemoteBrowser implements CefBrowser {
     private volatile boolean myIsClosing = false;
     private volatile boolean myIsClosed = false;
     private volatile int myNativeBrowserIdentifier = Integer.MIN_VALUE;
-
-    private int myFrameRate = 30; // just for cache
 
     private volatile boolean myIsDevToolsOpened = false;
     private volatile CefDevToolsClient myDevToolsClient = null;
@@ -119,7 +119,8 @@ public class RemoteBrowser implements CefBrowser {
                 CefLog.Debug("Registered bid %d", myBid);
                 // At current point new bid is registered so java-handlers calls will be dispatched correctly.
                 // We can't start creation earlier because for example onAfterCreated can be called before new bid is registered.
-                myRpc.exec((s) -> s.Browser_StartNativeCreation(myBid, myUrl));
+                int fps = mySettings != null ? mySettings.windowless_frame_rate : 0;
+                myRpc.exec((s) -> s.Browser_StartNativeCreation(myBid, myUrl, fps));
             } else
                 CefLog.Error("Can't obtain bid, createBrowser returns %d", myBid);
         }
@@ -700,6 +701,9 @@ public class RemoteBrowser implements CefBrowser {
         if (myIsClosing)
             return;
 
+        if (processKeyboardShortcuts(e))
+            return;
+
         var cefKeyEvent = PlatformUtils.getCefKeyEventAttributes(e);
 
         myRpc.invokeLater(s -> s.Browser_SendCefKeyEvent(myBid, cefKeyEvent));
@@ -797,8 +801,6 @@ public class RemoteBrowser implements CefBrowser {
 
     @Override
     public void setWindowlessFrameRate(int frameRate) {
-        myFrameRate = frameRate;
-
         if (myIsClosing)
             return;
 
@@ -811,9 +813,22 @@ public class RemoteBrowser implements CefBrowser {
 
     @Override
     public CompletableFuture<Integer> getWindowlessFrameRate() {
-        CefLog.Warn("%s: getWindowlessFrameRate returns cached value %d. TODO: implement real getWindowlessFrameRate.", this, myFrameRate);
         CompletableFuture<Integer> result = new CompletableFuture<Integer>();
-        result.complete(myFrameRate);
+        if (myIsClosing) {
+            result.complete(0);
+            return result;
+        }
+
+        myDelayed.runOrDelay(()->{
+            myRpc.invokeLater((s)->{
+                try {
+                    result.complete(s.Browser_GetFrameRate(myBid));
+                } catch (TException e) {
+                    result.completeExceptionally(e);
+                    throw e;
+                }
+            });
+        }, "getWindowlessFrameRate");
         return result;
     }
 
@@ -864,5 +879,82 @@ public class RemoteBrowser implements CefBrowser {
     @Override
     public boolean isWindowless() {
         return true;
+    }
+
+    private boolean processKeyboardShortcuts(KeyEvent e) {
+        if (!OS.isMacintosh())
+            return false;
+
+        if (e.getID() != KeyEvent.KEY_PRESSED)
+            return false;
+
+        // Extract modifiers
+        boolean isCmd = e.isMetaDown();
+        boolean isShift = e.isShiftDown();
+        boolean isAlt = e.isAltDown();
+
+        // If no relevant modifiers are pressed, let CEF handle it normally
+        if (!isCmd && !isShift && !isAlt)
+            return false;
+
+        // Get the corresponding JavaScript command
+        String jsCommand = getSelectionJsCommand(e.getKeyCode(), isCmd, isShift, isAlt);
+
+        if (jsCommand == null)
+            return false; // Return false to let CEF handle the key event normally (e.g., typing, deletion)
+
+        // Execute in the focused frame to ensure it works inside <iframe>
+        myDelayed.runOrDelay(()->{
+            myRpc.exec((s)->{
+                s.Browser_ExecuteJavaScriptInFocusedFrame(myBid, jsCommand, myUrl, 0);
+            });
+        }, "executeJavaScriptInFocusedFrame");
+
+        // Return true to swallow the event.
+        // This prevents CEF from processing the raw key and messing up the selection.
+        return true;
+    }
+
+    /**
+     * Maps the Key Code and Modifiers to the WebKit Selection.modify() JS API
+     */
+    private static String getSelectionJsCommand(int keyCode, boolean isCmd, boolean isShift, boolean isAlt) {
+        // 'extend' modifies the selection, 'move' just moves the cursor
+        String modifyAction = isShift ? "extend" : "move";
+
+        switch (keyCode) {
+            case KeyEvent.VK_LEFT:
+                if (isCmd) return buildJs(modifyAction, "backward", "lineboundary");
+                if (isAlt) return buildJs(modifyAction, "backward", "word");
+                return buildJs(modifyAction, "backward", "character");
+
+            case KeyEvent.VK_RIGHT:
+                if (isCmd) return buildJs(modifyAction, "forward", "lineboundary");
+                if (isAlt) return buildJs(modifyAction, "forward", "word");
+                return buildJs(modifyAction, "forward", "character");
+
+            case KeyEvent.VK_UP:
+                if (isCmd) return buildJs(modifyAction, "backward", "documentboundary");
+                return buildJs(modifyAction, "backward", "line");
+
+            case KeyEvent.VK_DOWN:
+                if (isCmd) return buildJs(modifyAction, "forward", "documentboundary");
+                return buildJs(modifyAction, "forward", "line");
+
+            case KeyEvent.VK_A:
+                if (isCmd && !isShift) return "document.execCommand('selectAll');";
+                break;
+
+            case KeyEvent.VK_HOME:
+                return buildJs(modifyAction, "backward", "documentboundary");
+            case KeyEvent.VK_END:
+                return buildJs(modifyAction, "forward", "documentboundary");
+        }
+
+        return null; // Unhandled shortcut, let CEF process it
+    }
+
+    private static String buildJs(String action, String direction, String granularity) {
+        return String.format("window.getSelection().modify('%s', '%s', '%s');", action, direction, granularity);
     }
 }

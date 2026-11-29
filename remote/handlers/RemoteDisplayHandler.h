@@ -20,6 +20,8 @@ class RemoteDisplayHandler : public CefDisplayHandler {
                        const CefString& url) override;
   void OnTitleChange(CefRefPtr<CefBrowser> browser,
                      const CefString& title) override;
+  void OnFullscreenModeChange(CefRefPtr<CefBrowser> browser,
+                              bool fullscreen) override;
   bool OnTooltip(CefRefPtr<CefBrowser> browser, CefString& text) override;
   void OnStatusMessage(CefRefPtr<CefBrowser> browser,
                        const CefString& value) override;
@@ -28,6 +30,11 @@ class RemoteDisplayHandler : public CefDisplayHandler {
                         const CefString& message,
                         const CefString& source,
                         int line) override;
+
+  bool OnCursorChange(CefRefPtr<CefBrowser> browser,
+                              CefCursorHandle cursor,
+                              cef_cursor_type_t type,
+                              const CefCursorInfo& custom_cursor_info) override;
 
  protected:
   std::shared_ptr<RpcExecutor> myService;

@@ -90,7 +90,7 @@ class ServerHandler : virtual public ServerIf {
     printf("Browser_Create\n");
   }
 
-  void Browser_StartNativeCreation(const int32_t bid, const std::string& url) {
+  void Browser_StartNativeCreation(const int32_t bid, const std::string& url, const int32_t windowlessFrameRate) {
     // Your implementation goes here
     printf("Browser_StartNativeCreation\n");
   }
@@ -138,6 +138,11 @@ class ServerHandler : virtual public ServerIf {
   void Browser_ExecuteJavaScript(const int32_t bid, const std::string& code, const std::string& url, const int32_t line) {
     // Your implementation goes here
     printf("Browser_ExecuteJavaScript\n");
+  }
+
+  void Browser_ExecuteJavaScriptInFocusedFrame(const int32_t bid, const std::string& code, const std::string& url, const int32_t line) {
+    // Your implementation goes here
+    printf("Browser_ExecuteJavaScriptInFocusedFrame\n");
   }
 
   void Browser_WasResized(const int32_t bid) {
@@ -298,6 +303,11 @@ class ServerHandler : virtual public ServerIf {
   void Browser_SetFrameRate(const int32_t bid, const int32_t val) {
     // Your implementation goes here
     printf("Browser_SetFrameRate\n");
+  }
+
+  int32_t Browser_GetFrameRate(const int32_t bid) {
+    // Your implementation goes here
+    printf("Browser_GetFrameRate\n");
   }
 
   void Browser_AddDevToolsMessageObserver( ::thrift_codegen::RObject& _return, const int32_t bid, const  ::thrift_codegen::RObject& observer) {
@@ -570,14 +580,49 @@ class ServerHandler : virtual public ServerIf {
     printf("RequestContext_GetGlobal\n");
   }
 
-  void RequestContext_Create( ::thrift_codegen::RObject& _return, const  ::thrift_codegen::RObject& requestContextHandler) {
+  void RequestContext_Create( ::thrift_codegen::RObject& _return, const  ::thrift_codegen::RObject& requestContextHandler, const  ::thrift_codegen::RequestContextSettings& settings) {
     // Your implementation goes here
     printf("RequestContext_Create\n");
+  }
+
+  void RequestContext_CreateShared( ::thrift_codegen::RObject& _return, const  ::thrift_codegen::RObject& other, const  ::thrift_codegen::RObject& requestContextHandler) {
+    // Your implementation goes here
+    printf("RequestContext_CreateShared\n");
   }
 
   void RequestContext_Dispose(const  ::thrift_codegen::RObject& requestContext) {
     // Your implementation goes here
     printf("RequestContext_Dispose\n");
+  }
+
+  bool RequestContext_IsSame(const  ::thrift_codegen::RObject& requestContext, const  ::thrift_codegen::RObject& other) {
+    // Your implementation goes here
+    printf("RequestContext_IsSame\n");
+  }
+
+  bool RequestContext_IsSharingWith(const  ::thrift_codegen::RObject& requestContext, const  ::thrift_codegen::RObject& other) {
+    // Your implementation goes here
+    printf("RequestContext_IsSharingWith\n");
+  }
+
+  void RequestContext_GetCachePath(std::string& _return, const  ::thrift_codegen::RObject& requestContext) {
+    // Your implementation goes here
+    printf("RequestContext_GetCachePath\n");
+  }
+
+  void RequestContext_GetCookieManager( ::thrift_codegen::RObject& _return, const  ::thrift_codegen::RObject& requestContext) {
+    // Your implementation goes here
+    printf("RequestContext_GetCookieManager\n");
+  }
+
+  void RequestContext_ClearHttpCache(const  ::thrift_codegen::RObject& requestContext, const  ::thrift_codegen::RObject& completionCallback) {
+    // Your implementation goes here
+    printf("RequestContext_ClearHttpCache\n");
+  }
+
+  void RequestContext_ClearHttpAuthCredentials(const  ::thrift_codegen::RObject& requestContext, const  ::thrift_codegen::RObject& completionCallback) {
+    // Your implementation goes here
+    printf("RequestContext_ClearHttpAuthCredentials\n");
   }
 
   bool RequestContext_HasPreference(const  ::thrift_codegen::RObject& requestContext, const std::string& name) {
@@ -668,6 +713,31 @@ class ServerHandler : virtual public ServerIf {
   void MediaAccessCallback_Cancel(const  ::thrift_codegen::RObject& mediaAccessCallback) {
     // Your implementation goes here
     printf("MediaAccessCallback_Cancel\n");
+  }
+
+  void FileDialogCallback_Dispose(const  ::thrift_codegen::RObject& fileDialogCallback) {
+    // Your implementation goes here
+    printf("FileDialogCallback_Dispose\n");
+  }
+
+  void FileDialogCallback_Continue(const  ::thrift_codegen::RObject& fileDialogCallback, const std::vector<std::string> & file_paths) {
+    // Your implementation goes here
+    printf("FileDialogCallback_Continue\n");
+  }
+
+  void FileDialogCallback_Cancel(const  ::thrift_codegen::RObject& fileDialogCallback) {
+    // Your implementation goes here
+    printf("FileDialogCallback_Cancel\n");
+  }
+
+  void JSDialogCallback_Dispose(const  ::thrift_codegen::RObject& jsDialogCallback) {
+    // Your implementation goes here
+    printf("JSDialogCallback_Dispose\n");
+  }
+
+  void JSDialogCallback_Continue(const  ::thrift_codegen::RObject& jsDialogCallback, const bool success, const std::string& user_input) {
+    // Your implementation goes here
+    printf("JSDialogCallback_Continue\n");
   }
 
 };
