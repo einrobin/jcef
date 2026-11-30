@@ -32,7 +32,7 @@ jobs:
     - name: Setup CMake
       uses: jwlawson/actions-setup-cmake@v2
       with:
-        cmake-version: 'latest'
+        cmake-version: '4.4.x'
     
     - name: Setup dependencies
       run: |
